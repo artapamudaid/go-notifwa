@@ -1,3 +1,5 @@
+# syntax=docker/dockerfile:1
+
 # ─────────────────────────────────────────────────────────
 # Stage 1 — Builder
 # Gunakan golang:bookworm (Debian) bukan alpine agar CGO
@@ -18,18 +20,21 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Copy dependency files dulu (layer cache)
 COPY go.mod go.sum ./
-RUN go mod download
+# Cache module di BuildKit agar tidak di-download ulang setiap build
+RUN --mount=type=cache,target=/go/pkg/mod \
+    go mod download
 
 # Copy semua source code
 COPY . .
 
-# Pastikan go.sum sinkron di dalam container
-RUN go mod tidy
-
 # Build dengan CGO enabled
-# Tidak pakai -a dan -installsuffix cgo karena tidak diperlukan
-# di lingkungan Debian yang sudah punya glibc native
-RUN CGO_ENABLED=1 GOOS=linux go build -ldflags="-s -w" -o main .
+# Cache build Go (/root/.cache/go-build) disimpan di BuildKit, sehingga
+# go-sqlite3 dan whatsmeow tidak di-compile ulang setiap kali source berubah.
+# go mod tidy dihapus karena go.mod/go.sum sudah sinkron; jalankan
+# `go mod tidy` secara lokal bila menambah dependensi.
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=1 GOOS=linux go build -ldflags="-s -w" -o main .
 
 # ─────────────────────────────────────────────────────────
 # Stage 2 — Runtime
