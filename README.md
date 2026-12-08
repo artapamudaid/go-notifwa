@@ -4,7 +4,7 @@ WhatsApp Gateway written in Go using [Fiber](https://gofiber.io/) and [Whatsmeow
 
 ## Requirements
 
-- Go 1.20+
+- Go 1.26+ (sesuai `go.mod`)
 - MySQL / MariaDB Server (Laravel database)
 - SQLite (for WhatsApp session persistence, included via CGO)
 
@@ -163,13 +163,13 @@ Jika Anda perlu membersihkan semua *session* WhatsApp secara permanen dan memaks
 
 ---
 
-## High-Performance Worker Queue
+## Alur Pengiriman Pesan (Synchronous)
 
-Gateway ini menggunakan **Multi-Worker Pool Queue**. Saat menerima request `POST` untuk mengirim pesan, request langsung dibalas HTTP success tanpa menunggu WhatsApp selesai mengirim. Job masuk ke background channel dan diproses worker.
+Pengiriman pesan dilakukan **secara sinkron** di dalam controller. Request `POST` menunggu hasil `SendMessage` dari WhatsApp, lalu mengembalikan status sukses atau gagal ke client (Laravel).
 
-Cocok untuk **blast ribuan nomor** secara concurrent tanpa HTTP timeout dari Laravel backend. Worker menerapkan delay acak 1-5 detik per pesan untuk mencegah ban.
+Setiap request membawa nilai `token`, `number`, dan `message` sendiri, dan client diambil lewat `GetClient()` yang thread-safe sehingga tidak ada risiko salah kirim antar request.
 
-### Arsitektur Queue
+### Arsitektur
 
 ```
 HTTP Request (Fiber)
@@ -178,21 +178,13 @@ HTTP Request (Fiber)
   Controller
   - Parse request
   - Lookup client via GetClient() [thread-safe]
-  - Push SendJob ke channel
+  - client.SendMessage() (whatsmeow)
       │
       ▼
-  JobQueue (chan, buffer 10000)
-      │
-  ┌───┴────────────────────┐
-  ▼           ▼            ▼
-Worker 1   Worker 2  ... Worker N
-  │           │
-  ▼           ▼
-SendMessage() SendMessage()
-(whatsmeow — thread-safe)
+  JSON response (status true/false)
 ```
 
-Setiap `SendJob` membawa nilai **lengkap** (Client, TargetJID, Message) — bukan pointer ke variabel yang bisa berubah — sehingga tidak ada risiko salah kirim antar request.
+> **Catatan blast banyak nomor:** karena pengiriman sinkron, HTTP request dari Laravel bisa timeout jika dipakai untuk blast ribuan nomor sekaligus. Atur timeout di sisi Laravel atau kirim per batch kecil.
 
 ---
 
@@ -264,7 +256,7 @@ Frontend connect untuk scan QR code. `:device` adalah session token.
 
 **Response:**
 ```json
-{ "status": true, "message": "Message queued successfully" }
+{ "status": true, "message": "Message sent successfully" }
 ```
 
 ### 3. Send Media Message

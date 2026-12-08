@@ -346,6 +346,16 @@ func ConnectDevice(device string, qrCallback func(qrBase64 string), successCallb
 					successCallback()
 				} else if evt.Event == "timeout" {
 					fmt.Println("Scan QR Timeout...")
+				} else if evt.Event == whatsmeow.QRChannelClientOutdated.Event {
+					fmt.Println("Client WhatsApp outdated (405), QR tidak bisa dibuat")
+					if errorCallback != nil {
+						errorCallback("WhatsApp client version outdated, library perlu diupdate")
+					}
+				} else if evt.Event == whatsmeow.QRChannelEventError {
+					fmt.Println("Error pairing QR:", evt.Error)
+					if errorCallback != nil && evt.Error != nil {
+						errorCallback(evt.Error.Error())
+					}
 				}
 			}
 		}()

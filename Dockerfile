@@ -4,7 +4,7 @@
 # (go-sqlite3) bisa di-compile dengan gcc penuh tanpa masalah
 # musl/glibc mismatch.
 # ─────────────────────────────────────────────────────────
-FROM golang:1.25-bookworm AS builder
+FROM golang:1.26-bookworm AS builder
 
 WORKDIR /app
 
