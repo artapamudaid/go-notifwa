@@ -133,28 +133,36 @@ func restoreSessions() {
 		fmt.Println("restoreSessions: failed to query mappings:", err)
 		return
 	}
-	defer rows.Close()
-
+	// Kumpulkan dulu semua mapping lalu tutup rows. mappingDB hanya punya
+	// 1 koneksi (SetMaxOpenConns(1)), jadi memanggil deleteTokenJIDMapping
+	// saat rows masih terbuka akan deadlock dan membuat server tidak pernah listen.
+	type tokenJID struct{ token, jid string }
+	var mappings []tokenJID
 	for rows.Next() {
-		var token, jidStr string
-		if err := rows.Scan(&token, &jidStr); err != nil {
+		var m tokenJID
+		if err := rows.Scan(&m.token, &m.jid); err != nil {
 			continue
 		}
-		jid, err := types.ParseJID(jidStr)
+		mappings = append(mappings, m)
+	}
+	rows.Close()
+
+	for _, m := range mappings {
+		jid, err := types.ParseJID(m.jid)
 		if err != nil {
 			continue
 		}
 		device, err := DB.GetDevice(ctx, jid)
 		if err != nil || device == nil {
-			deleteTokenJIDMapping(token)
+			deleteTokenJIDMapping(m.token)
 			continue
 		}
 
 		clientLog := waLog.Stdout("Client", "DEBUG", true)
 		client := whatsmeow.NewClient(device, clientLog)
-		attachEventHandlers(client, token)
+		attachEventHandlers(client, m.token)
 
-		setClient(token, client)
+		setClient(m.token, client)
 
 		go func(t string, c *whatsmeow.Client) {
 			err := c.Connect()
@@ -165,7 +173,7 @@ func restoreSessions() {
 			}
 			database.SetStatus(t, "Connected")
 			fmt.Printf("restoreSessions: device %s reconnected\n", t)
-		}(token, client)
+		}(m.token, client)
 	}
 }
 
